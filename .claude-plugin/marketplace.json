@@ -70,6 +70,12 @@
       "source": "./plugins/doc-quality-review-plugin",
       "description": "Reviews Odoo documentation for accuracy against the odoo/odoo and odoo/enterprise source and for style against the US or Not US rules, with an opt-in check in a running Odoo instance",
       "version": "1.0.0"
+    },
+    {
+      "name": "create-demo-data-plugin",
+      "source": "./plugins/create-demo-data-plugin",
+      "description": "Generate demo data for Odoo tutorials. This contains three linked skills that can plan a scenario from a script (optional), build the records in a local Odoo instance, and export the zip for the user to import on Odoo SaaS databases",
+      "version": "1.0.0"
     }
   ]
 }

@@ -109,6 +109,7 @@ You should see `.git/info/exclude:<line>:CLAUDE.md.`
    /plugin install audit-odoo-tutorials-plugin@odoo-tech-writer-team-skills
    /plugin install tutorial-audit-sheet-plugin@odoo-tech-writer-team-skills
    /plugin install doc-quality-review-plugin@odoo-tech-writer-team-skills
+   /plugin install create-demo-data-plugin@odoo-tech-writer-team-skills
    /reload-plugins
    ```
 
@@ -128,10 +129,13 @@ Because the marketplace is added from your local clone, `git pull` in that direc
 | `audit-odoo-tutorials-plugin` | `/audit-odoo-tutorials <app> [google-doc-url]` | Tutorial audit phase 1: lists an app's Odoo Tutorials videos by publication date and writes them to a Google Doc tab (one tab per app) |
 | `tutorial-audit-sheet-plugin` | `/tutorial-audit-sheet` | Tutorial audit phase 2: turns the phase 1 list into a Google Sheet that finds duplicates and sets priorities. Needs `gws` |
 | `doc-quality-review-plugin` | `/doc-quality-review-plugin:doc-quality-review <files> [--branch] [--browser [url]]` | Reviews docs pages for accuracy against the odoo/enterprise source and for style against the US or Not US rules, and proposes numbered fixes. The check in a running Odoo instance is opt-in (`--browser`) |
+| `create-demo-data-plugin` | `/create-demo-data` (entry point), `/demo-scenario`, `/build-demo-data`, `/export-demo-data` | Builds demo data for a tutorial as a data module in a local Odoo instance, checks it, and exports a zip to import on SaaS. Needs `start-odoo-plugin` |
 
 See each plugin's own `README.md` under `plugins/<name>/` for details.
 
 The two tutorial audit plugins work together: run `audit-odoo-tutorials` first, then `tutorial-audit-sheet` on its output. See the [tutorial audit workflow](plugins/audit-odoo-tutorials-plugin/README.md#tutorial-audit-workflow), including [how to set up `gws`](plugins/tutorial-audit-sheet-plugin/README.md#set-up-gws).
+
+`create-demo-data-plugin` holds several skills that hand off to each other. Start with `/create-demo-data` if you're not sure which one you need. See [how the skills work together](plugins/create-demo-data-plugin/README.md#how-the-skills-work-together).
 
 ### Updating
 
@@ -153,6 +157,7 @@ You can also toggle auto-update for the marketplace via `/plugin` → Marketplac
 
 1. Create `plugins/<new-plugin>/.claude-plugin/plugin.json` and `plugins/<new-plugin>/skills/<skill-name>/SKILL.md`.
 2. Reference any bundled scripts with `${CLAUDE_PLUGIN_ROOT}/scripts/...` instead of hardcoded personal paths.
+   A plugin can hold several skills (`plugins/<plugin>/skills/<skill-a>/`, `skills/<skill-b>/`). Keep a reference used by one skill in that skill's `references/`, and one shared by several skills in `plugins/<plugin>/references/` (see `create-demo-data-plugin`).
 3. Add an entry for the plugin in `.claude-plugin/marketplace.json`.
 4. Bump the plugin's `version` on every subsequent change.
 5. Commit and push — team members with auto-update enabled pick it up automatically after their next `git pull`; others run `git pull` followed by `/plugin marketplace update odoo-tech-writer-team-skills`.

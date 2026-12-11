@@ -1,0 +1,8 @@
+{
+  "name": "create-demo-data-plugin",
+  "description": "Generate demo data for Odoo tutorials. This contains three linked skills that can plan a scenario from a script (optional), build the records in a local Odoo instance, and export the zip for the user to import on Odoo SaaS databases",
+  "version": "1.0.0",
+  "author": {
+    "name": "Odoo Technical Writing Team"
+  }
+}
