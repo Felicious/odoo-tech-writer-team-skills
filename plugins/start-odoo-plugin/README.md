@@ -1,7 +1,7 @@
 # start-odoo-plugin
 
-Starts your local Odoo Enterprise instance with demo data at
-http://localhost:8069, using the latest code, and opens it in your browser.
+Starts your local Odoo Enterprise instance with demo data, using the latest
+code, and opens it in your browser (http://localhost:8069 by default).
 Use it to check a feature or take screenshots for the documentation.
 
 ## Install
@@ -22,7 +22,11 @@ See the [main README](../../README.md#setup) to add the marketplace first.
 Add a version to start a different one, for example `/start-odoo saas-20.1`
 or `/start-odoo master`. Without one, it uses `20.0`.
 
-To stop Odoo, ask Claude to stop it.
+Add a port to use a different one, for example `/start-odoo 20.0 8070`. If you
+don't give a port and 8069 is taken, Claude uses the next free port.
+
+To stop Odoo, ask Claude to stop it. Only that instance stops. Other Odoo
+instances keep running.
 
 If another skill named `start-odoo` is also installed (for example, a copy in
 `~/.claude/skills/`), the short name is ambiguous. Remove the duplicate, or
@@ -35,9 +39,9 @@ Claude will:
 2. Pull the latest code for both repos.
 3. Start Odoo. The first time, it creates the database (for example `odoo20`)
    with demo data. After that, it updates the database to the new code with
-   `-u all`.
+   `-u all`. Each instance can only open its own database.
 4. Wait until Odoo is ready, check that demo data is loaded, and open
-   http://localhost:8069. Log in with `admin` / `admin`.
+   it in your browser. Log in with `admin` / `admin`.
 
 ## Requirements
 
@@ -50,6 +54,17 @@ guide in `odoo-writer-setup` first:
 - A Python environment at `~/Documents/odoo/.venv-odoo` with Odoo's
   requirements installed
 - Linux (`xdg-open` opens the browser)
+
+## Run several instances
+
+Browsers share cookies between ports on the same host name, so two instances
+on `localhost` log each other out. Claude gives each instance its own host
+name: `localhost` for port 8069, and `<database>.localhost` for any other port
+(for example `http://odoo20.localhost:8070`). Always use the URL Claude gives
+you.
+
+All instances use the same `odoo` and `enterprise` folders, so they must be on
+the same Odoo version. Running two versions at once isn't supported yet.
 
 ## Notes
 
