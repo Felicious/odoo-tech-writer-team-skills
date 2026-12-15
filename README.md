@@ -4,6 +4,16 @@ A Claude Code plugin marketplace maintained by the Odoo technical writing team.
 
 ## Setup
 
+### Install all plugins (quick start)
+
+Clone this repo, then run the bootstrap script from its root:
+
+```
+./bootstrap.sh
+```
+
+It registers the plugin marketplace, installs every plugin, flags duplicate personal skills, and checks what `/start-odoo` needs, including the `sudo` commands to run in a normal terminal. Then run `/reload-plugins` in Claude Code. Use `./bootstrap.sh --check` to check without changing anything.
+
 ### Initialize CLAUDE.md
 
 When you run `/init` in a Claude Code session, it will scan the codebase and generate a `CLAUDE.md` summarizing the repo's structure, conventions, and build/test commands, so future Claude Code sessions have that context automatically.
