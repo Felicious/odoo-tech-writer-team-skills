@@ -1,6 +1,6 @@
 ---
 name: start-odoo
-description: Starts a local Odoo Enterprise instance with demo data, at http://localhost:8069 by default or on another port next to instances that are already running. Pulls the latest code for the odoo and enterprise repos, creates the database with demo data on first run (or updates it with -u all), waits until Odoo is ready, and opens it in the browser. Use when the user asks to start, launch, run, or open local Odoo, or wants a local instance with demo data for checking features or taking screenshots. Also stops the instance when asked. Falls back to the "Run Odoo locally" guide in odoo-writer-setup if a step fails.
+description: Starts a local Odoo Enterprise instance with demo data, at http://localhost:8069 by default or on another port next to instances that are already running. Can run different Odoo versions at the same time: a version that the main folders are not on gets its own code folder. Pulls the latest code, creates the database with demo data on first run (or updates it with -u all), waits until Odoo is ready, and opens it in the browser. Use when the user asks to start, launch, run, or open local Odoo, or wants a local instance with demo data for checking features or taking screenshots. Also stops the instance, and lists or removes the extra version folders, when asked. Falls back to the "Run Odoo locally" guide in odoo-writer-setup if a step fails.
 ---
 
 Start a local Odoo Enterprise instance with demo data and open it in the browser, at http://localhost:8069 by default. This skill runs the commands from the **Run Odoo locally** guide in the `odoo-writer-setup` repo. When a step fails, use that guide as the fallback (see **FALLBACK**).
@@ -8,7 +8,7 @@ Start a local Odoo Enterprise instance with demo data and open it in the browser
 **SETTINGS**
 
 - Version: from `$ARGUMENTS` if given (for example `20.0`, `saas-20.1`, `master`), otherwise `20.0`.
-- Workspace: `~/Documents/odoo`. Community code: `~/Documents/odoo/odoo`. Enterprise code: `~/Documents/odoo/enterprise`. Python environment: `~/Documents/odoo/.venv-odoo`.
+- Workspace: `~/Documents/odoo`. Main folders: `odoo` and `enterprise`, with the Python environment `.venv-odoo`. Extra versions: `versions/<version>/`, with their own `odoo`, `enterprise` and `.venv`. They are Git worktrees, managed by `odoo_versions.py`. Don't mention worktrees to the user unless they ask.
 - Database: `odoo` + the version without dots or the `saas-` prefix (`20.0` → `odoo20`, `saas-20.1` → `odoo201`, `master` → `odoomaster`).
 - Port: from `$ARGUMENTS` if given (a plain number such as `8070`), otherwise `8069`.
 - Gevent port: any free port that no other instance uses. Start from the port + 100 (`8069` → `8169`) and go up until `ss -ltnH "sport = :<gevent port>"` prints nothing.
@@ -24,12 +24,18 @@ Start a local Odoo Enterprise instance with demo data and open it in the browser
    - `~/Documents/odoo/odoo/odoo-bin` exists, `~/Documents/odoo/enterprise` exists, and `~/Documents/odoo/.venv-odoo/bin/python` exists.
    - `pg_isready` succeeds. If PostgreSQL isn't running, tell the user to run `sudo systemctl start postgresql` (it needs their password). Don't run sudo yourself.
 
-2. **Check the branches.** Both repos must be on the requested version:
+2. **Choose the code folders:**
    ```bash
-   git -C ~/Documents/odoo/odoo branch --show-current
-   git -C ~/Documents/odoo/enterprise branch --show-current
+   python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/odoo_versions.py" resolve <version>
    ```
-   If either one is on a different branch, stop and tell the user which repo is on which branch. Don't switch branches yourself: the repos can contain the user's work. Offer to switch them, and only do it after the user agrees.
+   It prints the folders, the Python environment and the database to use in the next steps. Look at `source`:
+   - `main`: the main `odoo` and `enterprise` folders are on this version. Use them.
+   - `version`: this version has its own folder in `~/Documents/odoo/versions/`. Use it.
+   - `missing`: there is no folder for this version yet. Create it in step 4.
+
+   Before you use `version` or `missing`, look at `main_branches`. If a main folder is on a work branch of the requested version (for example `20.0-my-fix`), ask the user whether to run their work from the main folders or a clean copy of the version.
+
+   If `$ARGUMENTS` contains `main-folders`, only `main` is accepted: for any other `source`, stop and tell the user which main folder is on which branch. Never switch the branches of the main folders yourself: they can contain the user's work.
 
 3. **Check the port and the database.** List what is running:
    ```bash
@@ -43,7 +49,9 @@ Start a local Odoo Enterprise instance with demo data and open it in the browser
 
    If other Odoo instances are running, leave them running. Then choose a free gevent port and the host name (see **SETTINGS**).
 
-4. **Download the latest code:**
+4. **Download the latest code.** It depends on `source`:
+
+   **`main`:**
    ```bash
    git -C ~/Documents/odoo/odoo pull --ff-only
    git -C ~/Documents/odoo/enterprise pull --ff-only
@@ -51,17 +59,35 @@ Start a local Odoo Enterprise instance with demo data and open it in the browser
    - If a pull fails because the machine is offline (`Could not resolve host`), continue with the code already there and tell the user.
    - For any other failure (local changes, no tracking information, can't fast-forward), continue with the current code, and report the error and the matching fix from the guide's **Troubleshooting → `git pull` fails** section. Never run `git reset --hard`, `git checkout -f`, or `git stash` yourself: they can delete the user's work.
 
-5. **Start Odoo.** Check whether the database exists with `psql -lqt | cut -d'|' -f1 | grep -qw <database>`, then start Odoo with `run_in_background`, writing to the log file. Always keep `--db-filter`: without it, the instance can open another instance's database.
+   **`missing`:** tell the user that this is a one-time setup for this version, that it takes a few minutes and about 3 GB of disk space, and that their main folders don't change. Then run this with `run_in_background`:
+   ```bash
+   python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/odoo_versions.py" setup <version>
+   ```
+   If it stops halfway, run it again: it continues where it stopped.
+
+   **`version`:**
+   ```bash
+   python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/odoo_versions.py" update <version>
+   ```
+   - If it reports changed files, or a branch or commit it didn't create, show the message to the user and ask what to do. Don't discard anything yourself.
+   - If the machine is offline, continue with the code already there and tell the user.
+
+5. **Start Odoo.** Check whether the database exists with `psql -lqt | cut -d'|' -f1 | grep -qw <database>`, then start Odoo with `run_in_background`, writing to the log file. `<odoo folder>` and `<python>` are the `odoo` and `python` values from step 2. Always keep `--db-filter`: without it, the instance can open another instance's database.
    - **Database doesn't exist yet:** create it with demo data:
      ```bash
-     cd ~/Documents/odoo/odoo && ../.venv-odoo/bin/python odoo-bin -d <database> --db-filter='^<database>$' --http-port=<port> --gevent-port=<gevent port> --addons-path=addons,../enterprise -i web_enterprise --with-demo 2>&1 | tee <log file>
+     cd <odoo folder> && <python> odoo-bin -d <database> --db-filter='^<database>$' --http-port=<port> --gevent-port=<gevent port> --addons-path=addons,../enterprise -i web_enterprise --with-demo 2>&1 | tee <log file>
      ```
    - **Database exists:** update it to the code you just pulled:
      ```bash
-     cd ~/Documents/odoo/odoo && ../.venv-odoo/bin/python odoo-bin -d <database> --db-filter='^<database>$' --http-port=<port> --gevent-port=<gevent port> --addons-path=addons,../enterprise -u all 2>&1 | tee <log file>
+     cd <odoo folder> && <python> odoo-bin -d <database> --db-filter='^<database>$' --http-port=<port> --gevent-port=<gevent port> --addons-path=addons,../enterprise -u all 2>&1 | tee <log file>
      ```
 
 6. **Wait until it's ready.** Run a second background command that waits until the log contains `Modules loaded.` or a failure (`Traceback`, `CRITICAL`, `ERROR`, `Address already in use`), with a time limit of about 10 minutes. Then print the matching lines. If it fails, go to **FALLBACK**.
+   - If the log says `Odoo cannot run with superuser role`: newer versions (`saas-20.1` and later) refuse a PostgreSQL account with superuser rights, and the setup guide used to give it these rights. Give the user this command to run in the prompt (it needs their password), then start again:
+     ```
+     ! sudo -u postgres psql -d postgres -c 'ALTER ROLE "<their user name>" WITH NOSUPERUSER CREATEDB'
+     ```
+     Their account can still create and delete its own databases, and older versions keep working.
 
 7. **Check the demo data.** Run:
    ```bash
@@ -89,6 +115,15 @@ Stop only the instance the user means. If several are running and it isn't clear
   ```
 - Never run `pkill -f odoo-bin`: it stops every Odoo instance on the machine, including ones that other sessions use.
 - Confirm with `ss -ltnH "sport = :<port>"`: no output means it's stopped (it can take a few seconds). Tell the user the database and its data are kept.
+
+**EXTRA VERSIONS**
+
+When the user asks which versions are on their laptop, or wants to free disk space:
+- List them, with their size: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/odoo_versions.py" list`.
+- To remove one, run `remove <version>` first. It only shows what would be removed. Tell the user the folder and size, and after they agree, run `remove <version> --yes`.
+- The database is kept. If the user also wants to delete it, give them the command `dropdb <database>` to run, and warn them that its data can't be recovered and that the main folders use the same database for this version.
+
+Never delete a version folder with `rm`, and never edit the code in it: the user's own work belongs in the main folders.
 
 **FALLBACK**
 

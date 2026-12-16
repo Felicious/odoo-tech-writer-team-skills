@@ -45,7 +45,7 @@
       "name": "start-odoo-plugin",
       "source": "./plugins/start-odoo-plugin",
       "description": "Starts a local Odoo Enterprise instance with demo data on port 8069 or next to other running instances, pulling the latest code and falling back to the Run Odoo locally guide if a step fails",
-      "version": "2.0.0"
+      "version": "2.1.0"
     },
     {
       "name": "audit-odoo-tutorials-plugin",

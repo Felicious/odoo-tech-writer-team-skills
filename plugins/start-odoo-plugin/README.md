@@ -20,7 +20,8 @@ See the [main README](../../README.md#setup) to add the marketplace first.
 ```
 
 Add a version to start a different one, for example `/start-odoo saas-20.1`
-or `/start-odoo master`. Without one, it uses `20.0`.
+or `/start-odoo master`. Without one, it uses `20.0`. See
+[Run different versions](#run-different-versions).
 
 Add a port to use a different one, for example `/start-odoo 20.0 8070`. If you
 don't give a port and 8069 is taken, Claude uses the next free port.
@@ -34,9 +35,8 @@ use the full name `/start-odoo-plugin:start-odoo`.
 
 Claude will:
 
-1. Check that the Odoo code, Python environment, and PostgreSQL are set up,
-   and that the `odoo` and `enterprise` repos are on the same branch.
-2. Pull the latest code for both repos.
+1. Check that the Odoo code, Python environment, and PostgreSQL are set up.
+2. Get the latest code for the version you asked for.
 3. Start Odoo. The first time, it creates the database (for example `odoo20`)
    with demo data. After that, it updates the database to the new code with
    `-u all`. Each instance can only open its own database.
@@ -50,10 +50,14 @@ Complete the one-time setup in the
 guide in `odoo-writer-setup` first:
 
 - PostgreSQL installed and running
-- `odoo` and `enterprise` cloned in `~/Documents/odoo/`, on the same branch
+- `odoo` and `enterprise` cloned in `~/Documents/odoo/`
+- `uv`, to run more than one version (`setup.sh` in `odoo-writer-setup` installs it)
 - A Python environment at `~/Documents/odoo/.venv-odoo` with Odoo's
   requirements installed
 - Linux (`xdg-open` opens the browser)
+- For `saas-20.1` and later: a PostgreSQL account without superuser rights.
+  If Odoo refuses to start because of this, Claude gives you the command to fix
+  it
 
 ## Run several instances
 
@@ -63,14 +67,29 @@ name: `localhost` for port 8069, and `<database>.localhost` for any other port
 (for example `http://odoo20.localhost:8070`). Always use the URL Claude gives
 you.
 
-All instances use the same `odoo` and `enterprise` folders, so they must be on
-the same Odoo version. Running two versions at once isn't supported yet.
+## Run different versions
+
+If your `odoo` and `enterprise` folders are on the version you ask for, Claude
+uses them. For any other version, Claude creates a separate folder the first
+time, for example `~/Documents/odoo/versions/saas-20.1/`. Your main folders
+don't change, and both versions can run at the same time.
+
+- The first start of a version takes a few minutes and about 3 GB of disk
+  space. Later starts only download what changed.
+- Don't edit the code in `versions/`. It's only for running Odoo. If you do,
+  Claude stops before it overwrites your changes.
+- To see your versions and their size, ask "which Odoo versions do I have?".
+- To free disk space, ask Claude to remove a version. The database is kept.
+
+The folders are managed by
+[`scripts/odoo_versions.py`](scripts/odoo_versions.py) (tests:
+`python3 plugins/start-odoo-plugin/tests/test_odoo_versions.py`).
 
 ## Notes
 
 - If a step fails, Claude reads the **Run Odoo locally** guide and gives you
   the matching fix.
-- Claude never switches branches, force-resets git, runs `sudo`, or deletes
+- Claude never switches the branches of your main folders, force-resets git, runs `sudo`, or deletes
   databases. When a fix needs one of these, Claude gives you the command to
   run.
 - Odoo keeps running in the background until you ask Claude to stop it. Your
