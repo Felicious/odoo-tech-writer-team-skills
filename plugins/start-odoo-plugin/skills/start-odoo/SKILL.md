@@ -137,7 +137,7 @@ A quick test copies the version's template (demo data and the writer's 2 to 5 ap
 **DASHBOARD DATABASES**
 
 When the user asks for their own dashboard database of a version:
-1. `<dashboard> status --json` shows each version, its `state` and `url`. If it is `stopped`, start it with `<dashboard> start <version>`. If it is `not installed` or `archived`, tell the user to install or unarchive it on the dashboard.
+1. `<dashboard> status --json` shows each version, its `state` and `url`. If it is `stopped`, start it with `<dashboard> start <version>`. If it is `not installed`, `hidden` or `archived`, tell the user to install, show or unarchive it on the dashboard.
 2. Open it: the `url` (login `admin` / `admin`), or in a browser the address that the dashboard's **Open** button uses, which logs in directly.
 3. **Before you change anything in it** (create, edit or delete records, install apps), save a snapshot and tell the user its name:
    ```bash
