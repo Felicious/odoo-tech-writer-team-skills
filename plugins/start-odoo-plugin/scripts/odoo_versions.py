@@ -183,8 +183,10 @@ class Version:
         return [p for p in (self.root / r / 'requirements.txt' for r in REPOS) if p.exists()]
 
     def python_version(self):
-        release = (self.root / 'odoo' / 'odoo' / 'release.py').read_text()
-        limits = [re.search(rf'^{n}\s*=\s*\((\d+),\s*(\d+)', release, re.M) for n in ('MIN_PY_VERSION', 'MAX_PY_VERSION')]
+        # The limits are in odoo/release.py from 19.0, and in odoo/__init__.py before.
+        source = ''.join(p.read_text() for p in (self.root / 'odoo' / 'odoo' / n for n in ('release.py', '__init__.py'))
+                         if p.exists())
+        limits = [re.search(rf'^{n}\s*=\s*\((\d+),\s*(\d+)', source, re.M) for n in ('MIN_PY_VERSION', 'MAX_PY_VERSION')]
         low, high = (tuple(map(int, m.groups())) if m else PREFERRED_PYTHON for m in limits)
         return '.'.join(map(str, min(max(PREFERRED_PYTHON, low), high)))
 

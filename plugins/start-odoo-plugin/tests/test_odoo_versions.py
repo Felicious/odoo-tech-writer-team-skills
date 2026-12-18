@@ -151,5 +151,18 @@ class VersionsTest(unittest.TestCase):
         self.assertIn('no saas-99.1 branch', self.call('setup', 'saas-99.1', ok=False))
 
 
+    def test_python_limits_before_19(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        import odoo_versions
+        version = odoo_versions.Version(self.work, '18.0')
+        (version.root / 'odoo' / 'odoo').mkdir(parents=True)
+        (version.root / 'odoo' / 'odoo' / '__init__.py').write_text('MIN_PY_VERSION = (3, 13)\nMAX_PY_VERSION = (3, 14)\n')
+        self.assertEqual(version.python_version(), '3.13')
+
+    def test_bad_versions(self):
+        self.assertIn('not a version', self.call('setup', '../x', ok=False))
+        self.assertIn('no saas-99.1 branch', self.call('setup', 'saas-99.1', ok=False))
+
+
 if __name__ == '__main__':
     unittest.main()

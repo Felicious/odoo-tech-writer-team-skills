@@ -1,9 +1,21 @@
 ---
 name: start-odoo
-description: Starts a local Odoo Enterprise instance with demo data, at http://localhost:8069 by default or on another port next to instances that are already running. Can run different Odoo versions at the same time: a version that the main folders are not on gets its own code folder. Pulls the latest code, creates the database with demo data on first run (or updates it with -u all), waits until Odoo is ready, and opens it in the browser. Use when the user asks to start, launch, run, or open local Odoo, or wants a local instance with demo data for checking features or taking screenshots. Also stops the instance, and lists or removes the extra version folders, when asked. Falls back to the "Run Odoo locally" guide in odoo-writer-setup if a step fails.
+description: Starts a local Odoo Enterprise instance with demo data, at http://localhost:8069 by default or on another port next to instances that are already running. Can run different Odoo versions at the same time: a version that the main folders are not on gets its own code folder. Pulls the latest code, creates the database with demo data on first run (or updates it with -u all), waits until Odoo is ready, and opens it in the browser. Use when the user asks to start, launch, run, or open local Odoo, or wants a local instance with demo data for checking features or taking screenshots. With `quick`, or when a workflow needs Odoo for a short check, starts a throwaway copy of a dashboard version in a few seconds instead (quick test). Also opens the writer's own dashboard databases (odoo20.localhost and others) when asked. Also stops the instance, and lists or removes the extra version folders, when asked. Falls back to the "Run Odoo locally" guide in odoo-writer-setup if a step fails.
 ---
 
 Start a local Odoo Enterprise instance with demo data and open it in the browser, at http://localhost:8069 by default. This skill runs the commands from the **Run Odoo locally** guide in the `odoo-writer-setup` repo. When a step fails, use that guide as the fallback (see **FALLBACK**).
+
+**CHOOSE THE MODE FIRST**
+
+The writer may have the Odoo dashboard (http://odoo.localhost, from `odoo-writer-setup`). It runs each version at a fixed address with the writer's own databases, and offers quick tests. It is installed if this file exists:
+```bash
+test -f ~/Documents/odoo/odoo-writer-setup/scripts/odoo-dashboard/instances.py && echo dashboard
+```
+Below, `<dashboard>` means `python3 -I ~/Documents/odoo/odoo-writer-setup/scripts/odoo-dashboard/instances.py`.
+
+- **`$ARGUMENTS` contains `quick`, or a workflow needs Odoo for a short check** (a few minutes, on the released code of a version, with demo data): go to **QUICK TEST**.
+- **The user asks for their dashboard database** ("my 19.0", "odoo19.localhost", "on the dashboard"): go to **DASHBOARD DATABASES**.
+- **Otherwise** (a PR branch in the main folders, `main-folders`, a port, or no dashboard): follow **STEPS** below. It runs its own databases (`odoo20`, `odoo201`), never the dashboard's (`dashboard_*`).
 
 **SETTINGS**
 
@@ -69,6 +81,7 @@ Start a local Odoo Enterprise instance with demo data and open it in the browser
    ```bash
    python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/odoo_versions.py" update <version>
    ```
+   - The dashboard uses the same version folders. If the update says the version `is in use`, the dashboard (or a quick test) runs it: don't stop it. Tell the user, and continue with the code already there. After an update here, the dashboard updates its own database of that version the next time it starts it.
    - If it reports changed files, or a branch or commit it didn't create, show the message to the user and ask what to do. Don't discard anything yourself.
    - If the machine is offline, continue with the code already there and tell the user.
 
@@ -103,9 +116,43 @@ Start a local Odoo Enterprise instance with demo data and open it in the browser
    - anything skipped or failed along the way (for example a `git pull` that failed),
    - that you can stop Odoo when they're done.
 
+**QUICK TEST**
+
+A quick test copies the version's template (demo data and the writer's 2 to 5 apps) and starts the copy at its own address, in about 2 seconds. It never changes the writer's databases. It runs the code that the dashboard last installed or updated, not the main folders: to test a PR branch, use **STEPS**.
+
+1. Without the dashboard, tell the user that quick tests need it (`setup.sh` in `odoo-writer-setup` installs it), and follow **STEPS** instead.
+2. Start it:
+   ```bash
+   <dashboard> test <version>                # add --apps mrp,stock for apps that this test also needs
+   ```
+   It prints JSON with `id`, `url` (such as `http://odoo20-test1.localhost`), `open_url` and `stop`. The first quick test of a version after an update builds its template first, which takes about a minute.
+   - **"Quick tests need the apps the writer tests with most"**: ask the user which 2 to 5 apps they test with most. Use the technical names, for example Sales `sale_management`, Invoicing `account`, Accounting `accountant`, Inventory `stock`, Manufacturing `mrp`, Purchase `purchase`, Project `project`, Website `website`, CRM `crm`, Employees `hr`. Save them with `<dashboard> test-apps sale_management,mrp`, then start again. They can change them later on the dashboard.
+   - **"not installed on the dashboard"** or **"is not on the dashboard"**: tell the user. They can install it on the dashboard (about 2.4 GB, a few minutes), or you can follow **STEPS** for a full start.
+   - **`missing_apps`** is not empty: those modules don't exist in this version. Say so.
+3. Use the instance:
+   - In a browser (Playwright), open `open_url`: it logs in as admin, with no login page. Add `&user=demo`, `&user=portal`, or from 20.0 `&user=light`, to log in as that user of the demo data instead.
+   - Otherwise log in with `admin` / `admin` at `url`.
+4. **Always stop it when the check is done**, also when the check failed: `<dashboard> test-stop <id>`. This deletes the copy and its data. Before you stop it, ask the user if they want to look at it themselves. Running quick tests are listed on the dashboard, where the writer can also stop them.
+
+**DASHBOARD DATABASES**
+
+When the user asks for their own dashboard database of a version:
+1. `<dashboard> status --json` shows each version, its `state` and `url`. If it is `stopped`, start it with `<dashboard> start <version>`. If it is `not installed` or `archived`, tell the user to install or unarchive it on the dashboard.
+2. Open it: the `url` (login `admin` / `admin`), or in a browser the address that the dashboard's **Open** button uses, which logs in directly.
+3. **Before you change anything in it** (create, edit or delete records, install apps), save a snapshot and tell the user its name:
+   ```bash
+   <dashboard> snapshot <version> --label "Before Claude: <what you are about to do>"
+   ```
+   The writer can restore it on the dashboard under **Snapshots**.
+4. Never reset it, restore a snapshot, archive it or update it yourself: these replace the writer's data or their code. Tell the user to use the dashboard, or ask first.
+5. Don't stop it when you're done: the writer started it, or it is theirs to stop.
+
 **STOPPING ODOO**
 
 Stop only the instance the user means. If several are running and it isn't clear which one, list them (`pgrep -af '[o]doo-bin'`) and ask.
+
+- A quick test: `<dashboard> test-stop <id>` (`<dashboard> tests` lists them).
+- A dashboard database (`dashboard_*`, on ports 8060 to 8099): only when the user asks, with `<dashboard> stop <version>`.
 
 - If you started it in this session, stop the background task with `TaskStop`.
 - Otherwise, stop the process that listens on its port, after checking that it is Odoo:
@@ -120,6 +167,7 @@ Stop only the instance the user means. If several are running and it isn't clear
 
 When the user asks which versions are on their laptop, or wants to free disk space:
 - List them, with their size: `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/odoo_versions.py" list`.
+- If the dashboard has that version (`<dashboard> status`, see **CHOOSE THE MODE FIRST**), don't remove its folder: the dashboard runs from it. Tell the user to use **Archive** on the dashboard instead, which also frees the space.
 - To remove one, run `remove <version>` first. It only shows what would be removed. Tell the user the folder and size, and after they agree, run `remove <version> --yes`.
 - The database is kept. If the user also wants to delete it, give them the command `dropdb <database>` to run, and warn them that its data can't be recovered and that the main folders use the same database for this version.
 

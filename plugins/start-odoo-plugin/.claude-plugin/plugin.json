@@ -1,7 +1,7 @@
 {
   "name": "start-odoo-plugin",
   "description": "Starts a local Odoo Enterprise instance with demo data with the latest code pulled, on port 8069 or next to other running instances",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "author": {
     "name": "Odoo Technical Writing Team"
   }

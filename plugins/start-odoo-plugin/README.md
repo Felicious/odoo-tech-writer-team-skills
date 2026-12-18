@@ -85,6 +85,28 @@ The folders are managed by
 [`scripts/odoo_versions.py`](scripts/odoo_versions.py) (tests:
 `python3 plugins/start-odoo-plugin/tests/test_odoo_versions.py`).
 
+## With the Odoo dashboard
+
+If you have the Odoo dashboard from `odoo-writer-setup` (http://odoo.localhost),
+`/start-odoo` works with it:
+
+- `/start-odoo 20.0 quick` starts a quick test: a throwaway copy of the
+  dashboard's 20.0, with demo data and the 2 to 5 apps you test with most. It's
+  ready in about 2 seconds, at an address such as `odoo20-test1.localhost`, and
+  never changes your own databases. Claude deletes the copy when the check is
+  done. Workflows use the same quick tests when they need Odoo for a short check.
+  The first time, Claude asks which apps you test with most. You can change them
+  on the dashboard.
+- Ask for "my 19.0" or `odoo19.localhost` to open your own dashboard database.
+  Before Claude changes anything in it, it saves a snapshot that you can restore
+  on the dashboard.
+- `/start-odoo` without `quick` still does a full start with its own databases
+  (`odoo20`, `odoo201`), for example to test a PR branch in your main folders.
+
+The dashboard and `/start-odoo` share the version folders in
+`~/Documents/odoo/versions/`. Remove a dashboard version with **Archive** on the
+dashboard, not with `/start-odoo`.
+
 ## Notes
 
 - If a step fails, Claude reads the **Run Odoo locally** guide and gives you
