@@ -14,8 +14,8 @@
     {
       "name": "doc-impact-plugin",
       "source": "./plugins/doc-impact-plugin",
-      "description": "Analyzes a GitHub PR for documentation impact and generates a task title + description for technical writers",
-      "version": "1.0.0"
+      "description": "Triages a GitHub PR for documentation impact and posts the writer's decision to its triage issue in mktus-tools/dashboard",
+      "version": "2.1.0"
     },
     {
       "name": "pr-to-task-plugin",
