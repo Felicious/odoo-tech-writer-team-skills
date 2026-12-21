@@ -150,6 +150,28 @@ class VersionsTest(unittest.TestCase):
         self.assertIn('not a version', self.call('setup', '../x', ok=False))
         self.assertIn('no saas-99.1 branch', self.call('setup', 'saas-99.1', ok=False))
 
+    def test_doctor(self):
+        checks = {c['name']: c for c in self.call('doctor')['checks']}
+        self.assertEqual(checks['code:odoo']['status'], 'ok')
+        self.assertEqual(checks['python:environment']['status'], 'fail')
+        self.assertEqual(checks['python:environment']['who'], 'claude')
+        self.assertIn('--python 3.13', checks['python:environment']['fix'])
+        self.call('setup', 'saas-20.1')
+        (self.folder() / 'requirements.txt').write_text('x==1')  # no venv python: the fake uv makes an empty file
+        checks = {c['name']: c for c in self.call('doctor')['checks']}
+        self.assertEqual(checks['version:saas-20.1']['status'], 'fail')
+
+    def test_doctor_reads_logs(self):
+        log = self.tmp / 'odoo.log'
+        log.write_text("ModuleNotFoundError: No module named 'ldap'\n"
+                       'build/ldap.c:3: fatal error: lber.h: No such file or directory\n'
+                       'CRITICAL odoo: Odoo cannot run with superuser role\n'
+                       "ModuleNotFoundError: No module named 'ldap'\n")
+        result = self.call('doctor', '--log', str(log))
+        self.assertFalse(result['ok'])
+        self.assertEqual([f['who'] for f in result['log']], ['claude', 'user', 'user'])
+        self.assertIn('libldap2-dev', result['log'][1]['fix'])
+        self.assertIn('NOSUPERUSER', result['log'][2]['fix'])
 
     def test_python_limits_before_19(self):
         sys.path.insert(0, str(SCRIPT.parent))
@@ -158,10 +180,6 @@ class VersionsTest(unittest.TestCase):
         (version.root / 'odoo' / 'odoo').mkdir(parents=True)
         (version.root / 'odoo' / 'odoo' / '__init__.py').write_text('MIN_PY_VERSION = (3, 13)\nMAX_PY_VERSION = (3, 14)\n')
         self.assertEqual(version.python_version(), '3.13')
-
-    def test_bad_versions(self):
-        self.assertIn('not a version', self.call('setup', '../x', ok=False))
-        self.assertIn('no saas-99.1 branch', self.call('setup', 'saas-99.1', ok=False))
 
 
 if __name__ == '__main__':

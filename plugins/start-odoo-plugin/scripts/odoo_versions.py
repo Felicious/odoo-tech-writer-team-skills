@@ -6,6 +6,7 @@
     odoo_versions.py update <version>         get the latest code for the version folder
     odoo_versions.py list                     the version folders and their size
     odoo_versions.py remove <version> [--yes] show what would be removed, or remove it
+    odoo_versions.py doctor [--log <file>]    check the setup, and read an error log (JSON)
 
 Layout, in the workspace (~/Documents/odoo):
 
@@ -183,11 +184,7 @@ class Version:
         return [p for p in (self.root / r / 'requirements.txt' for r in REPOS) if p.exists()]
 
     def python_version(self):
-        # The limits are in odoo/release.py from 19.0, and in odoo/__init__.py before.
-        source = ''.join(p.read_text() for p in (self.root / 'odoo' / 'odoo' / n for n in ('release.py', '__init__.py'))
-                         if p.exists())
-        limits = [re.search(rf'^{n}\s*=\s*\((\d+),\s*(\d+)', source, re.M) for n in ('MIN_PY_VERSION', 'MAX_PY_VERSION')]
-        low, high = (tuple(map(int, m.groups())) if m else PREFERRED_PYTHON for m in limits)
+        low, high = python_limits(self.root / 'odoo')
         return '.'.join(map(str, min(max(PREFERRED_PYTHON, low), high)))
 
     def install_python(self):
@@ -279,6 +276,15 @@ class Version:
         return result
 
 
+def python_limits(odoo_folder):
+    """The oldest and newest Python versions that this Odoo code supports."""
+    # The limits are in odoo/release.py from 19.0, and in odoo/__init__.py before.
+    source = ''.join(p.read_text() for p in (odoo_folder / 'odoo' / n for n in ('release.py', '__init__.py'))
+                     if p.exists())
+    limits = [re.search(rf'^{n}\s*=\s*\((\d+),\s*(\d+)', source, re.M) for n in ('MIN_PY_VERSION', 'MAX_PY_VERSION')]
+    return tuple(tuple(map(int, m.groups())) if m else PREFERRED_PYTHON for m in limits)
+
+
 def list_versions(workspace):
     result = []
     for path in sorted((workspace / 'versions').glob(f'*/{STATE}')):
@@ -286,6 +292,246 @@ def list_versions(workspace):
         result.append({'version': version.version, 'folder': str(version.root), 'size': folder_size(version.root),
                        'ready': version.is_ready(), 'running': bool(running_from(version.root))})
     return result
+
+
+# --- doctor: find what stops Odoo from installing or starting ---
+
+APT_PACKAGES = {
+    'postgresql': 'the database server',
+    'libpq-dev': 'needed to build psycopg2',
+    'libldap2-dev': 'needed to build python-ldap',
+    'libsasl2-dev': 'needed to build python-ldap',
+    'build-essential': 'the C compiler that builds psycopg2 and python-ldap',
+}
+# Modules that load C libraries: an import fails if a system library is missing or was upgraded.
+IMPORTS = ('psycopg2', 'ldap', 'lxml', 'PIL', 'gevent')
+
+# Lines of an Odoo, uv or git log, and what they mean. who: 'user' runs the fix (sudo, accounts),
+# 'claude' can run it, 'ask' replaces something of the writer's, so Claude asks first.
+LOG_PATTERNS = [
+    (r"No module named '([\w.]+)'", 'The Python package that provides {0} is not installed.',
+     'Install the Python packages again (see the python:packages check).', 'claude'),
+    (r'(lib[\w.+-]+\.so[\w.]*): cannot open shared object file', 'The system library {0} is missing.',
+     'Install the missing system packages (see the apt checks), then reinstall the Python packages.', 'user'),
+    (r'fatal error: (lber\.h|ldap\.h|sasl/sasl\.h)', 'python-ldap cannot be built: {0} is missing.',
+     'sudo apt-get install -y libldap2-dev libsasl2-dev', 'user'),
+    (r'pg_config executable not found|libpq-fe\.h', 'psycopg2 cannot be built: libpq-dev is missing.',
+     'sudo apt-get install -y libpq-dev', 'user'),
+    (r"command '[\w./-]*gcc' failed|gcc: (not found|No such file)|error: command 'cc' failed",
+     'A Python package cannot be built: there is no C compiler.', 'sudo apt-get install -y build-essential', 'user'),
+    (r'Python\.h: No such file', 'A Python package cannot be built: the Python headers are missing.',
+     'Create the environment with a Python from uv (uv venv --python 3.12), which has the headers.', 'ask'),
+    (r'requires-python|Requires-Python|No solution found when resolving',
+     'The packages do not support the Python version of the environment.',
+     'Create the environment again with a supported Python (see the python_version check).', 'ask'),
+    (r'Odoo cannot run with superuser role', 'The PostgreSQL account has superuser rights.',
+     'sudo -u postgres psql -d postgres -c \'ALTER ROLE "$USER" WITH NOSUPERUSER CREATEDB\'', 'user'),
+    (r'role "([^"]+)" does not exist', 'PostgreSQL has no account named {0}.',
+     'sudo -u postgres createuser --createdb "$USER"', 'user'),
+    (r'permission denied to create database', 'The PostgreSQL account cannot create databases.',
+     'sudo -u postgres psql -d postgres -c \'ALTER ROLE "$USER" WITH CREATEDB\'', 'user'),
+    (r'connection to server .* failed|could not connect to server', 'PostgreSQL is not running.',
+     'sudo systemctl start postgresql', 'user'),
+    (r'Address already in use', 'Another program uses the port.',
+     'Use another port, or stop the other Odoo instance.', 'claude'),
+    (r'Repository not found|ERROR: Permission to odoo/enterprise', 'The GitHub account has no access to odoo/enterprise.',
+     'Ask the team lead for access to github.com/odoo/enterprise.', 'user'),
+    (r'Permission denied \(publickey\)', 'GitHub refuses the SSH key.',
+     'Add an SSH key to GitHub: https://github.com/settings/keys', 'user'),
+    (r'No space left on device', 'The disk is full.', 'Free disk space, for example by removing a version folder.', 'user'),
+    (r'Could not resolve host', 'The machine is offline.', 'Connect to the internet and try again.', 'user'),
+]
+
+
+def probe(*cmd, timeout=60, cwd=None, env=None):
+    """Run a check command. Return (return code, stdout + stderr); 127 if it isn't installed."""
+    try:
+        proc = subprocess.run([str(c) for c in cmd], text=True, capture_output=True, timeout=timeout, cwd=cwd,
+                              env={**os.environ, **(env or {})})
+    except FileNotFoundError:
+        return 127, f'{cmd[0]} is not installed.'
+    except OSError as error:
+        return 126, f'{cmd[0]} cannot run: {error.strerror}.'
+    except subprocess.TimeoutExpired:
+        return 124, f'{cmd[0]} did not answer within {timeout} seconds.'
+    return proc.returncode, (proc.stdout + proc.stderr).strip()
+
+
+def read_log(text):
+    """What the known error lines of a log mean, and how to fix them, once each."""
+    found, seen = [], set()
+    for pattern, problem, fix, who in LOG_PATTERNS:
+        for match in re.finditer(pattern, text):
+            message = problem.format(*match.groups())
+            if message in seen:
+                continue
+            seen.add(message)
+            line = text[text.rfind('\n', 0, match.start()) + 1:].split('\n', 1)[0].strip()
+            found.append({'problem': message, 'line': line[:300], 'fix': fix, 'who': who})
+    return found
+
+
+class Doctor:
+    def __init__(self, workspace):
+        self.workspace = workspace
+        self.checks = []
+
+    def add(self, name, status, detail, fix=None, who=None):
+        self.checks.append({'name': name, 'status': status, 'detail': detail, 'fix': fix, 'who': who})
+
+    def run(self):
+        self.tools()
+        self.apt_packages()
+        self.postgresql()
+        self.code()
+        self.python()
+        self.versions()
+        self.disk()
+        problems = [c for c in self.checks if c['status'] == 'fail']
+        return {'ok': not problems, 'problems': len(problems),
+                'warnings': sum(c['status'] == 'warn' for c in self.checks), 'checks': self.checks}
+
+    def tools(self):
+        for tool, fix in (('git', 'sudo apt-get install -y git'),
+                          ('uv', 'Run setup.sh in odoo-writer-setup, or: curl -LsSf https://astral.sh/uv/install.sh | sh'),
+                          ('psql', 'sudo apt-get install -y postgresql')):
+            if shutil.which(tool):
+                self.add(f'tool:{tool}', 'ok', f'{tool} is installed.')
+            else:
+                self.add(f'tool:{tool}', 'fail', f'{tool} is not installed.', fix, 'user')
+        if not shutil.which('xdg-open'):
+            self.add('tool:xdg-open', 'warn', 'xdg-open is not installed: open the URL in the browser by hand.')
+
+    def apt_packages(self):
+        if not shutil.which('dpkg-query'):
+            self.add('apt', 'warn', 'This is not Debian or Ubuntu: the system packages were not checked.')
+            return
+        missing = []
+        for package, why in APT_PACKAGES.items():
+            code, out = probe('dpkg-query', '-W', '-f=${Status}', package)
+            if code or 'install ok installed' not in out:
+                missing.append(package)
+                self.add(f'apt:{package}', 'fail', f'{package} is not installed ({why}).')
+            else:
+                self.add(f'apt:{package}', 'ok', f'{package} is installed.')
+        if missing:
+            for check in self.checks:
+                if check['name'] in {f'apt:{m}' for m in missing}:
+                    check['fix'] = f'sudo apt-get update && sudo apt-get install -y {" ".join(missing)}'
+                    check['who'] = 'user'
+
+    def postgresql(self):
+        code, out = probe('pg_isready', timeout=10)
+        if code == 127:
+            return  # tool:psql already reports it
+        if code:
+            self.add('postgresql:running', 'fail', f'PostgreSQL is not running ({out}).',
+                     'sudo systemctl start postgresql', 'user')
+            return
+        self.add('postgresql:running', 'ok', 'PostgreSQL is running.')
+        code, out = probe('psql', '-d', 'postgres', '-tAc',
+                          'select rolsuper, rolcreatedb from pg_roles where rolname = current_user',
+                          timeout=10, env={'PGCONNECT_TIMEOUT': '5'})
+        if code:
+            fix = 'sudo -u postgres createuser --createdb "$USER"' if 'does not exist' in out else None
+            self.add('postgresql:account', 'fail', f'Cannot connect to PostgreSQL: {out}', fix, 'user')
+            return
+        superuser, createdb = out.split('|')
+        if superuser == 't':
+            self.add('postgresql:account', 'warn',
+                     'The PostgreSQL account has superuser rights: saas-20.1 and later refuse to start.',
+                     'sudo -u postgres psql -d postgres -c \'ALTER ROLE "$USER" WITH NOSUPERUSER CREATEDB\'', 'user')
+        elif createdb != 't':
+            self.add('postgresql:account', 'fail', 'The PostgreSQL account cannot create databases.',
+                     'sudo -u postgres psql -d postgres -c \'ALTER ROLE "$USER" WITH CREATEDB\'', 'user')
+        else:
+            self.add('postgresql:account', 'ok', 'The PostgreSQL account can create databases.')
+
+    def code(self):
+        clone = 'git clone --branch 20.0 --single-branch --depth 1 git@github.com:odoo/{0}.git ' + str(self.workspace) + '/{0}'
+        branches = {}
+        for name in REPOS:
+            repo = self.workspace / name
+            if not (repo / '.git').exists():
+                who = 'user' if name == 'enterprise' else 'claude'
+                self.add(f'code:{name}', 'fail', f'{repo} is missing.', clone.format(name), who)
+                continue
+            branches[name] = branch_of(repo)
+            self.add(f'code:{name}', 'ok', f'{repo} is on {branches[name] or "no branch"}.')
+        if len(branches) == 2 and len(set(branches.values())) > 1:
+            self.add('code:same-version', 'warn', 'odoo and enterprise are on different branches '
+                     f'({branches["odoo"]} and {branches["enterprise"]}): apps or menus can break.')
+
+    def python(self):
+        odoo = self.workspace / 'odoo'
+        venv = self.workspace / '.venv-odoo'
+        python = venv / 'bin' / 'python'
+        low, high = python_limits(odoo)
+        wanted = '.'.join(map(str, min(max(PREFERRED_PYTHON, low), high)))
+        install = f'uv pip install --python {python} -r {odoo}/requirements.txt'
+        create = f'uv venv --clear --python {wanted} {venv} && {install}'
+        if not python.exists():
+            self.add('python:environment', 'fail', f'{venv} is missing.', create, 'claude')
+            return
+        code, out = probe(python, '-c', 'import sys; print("%d.%d" % sys.version_info[:2])')
+        if code:
+            self.add('python:environment', 'fail', f'{venv} is broken: {out}', create, 'ask')
+            return
+        current = tuple(map(int, out.split('.')))
+        if current < low:
+            self.add('python:version', 'fail', f'{venv} uses Python {out}; this Odoo needs {low[0]}.{low[1]} or later.',
+                     create, 'ask')
+        elif current > high:
+            self.add('python:version', 'warn', f'{venv} uses Python {out}; this Odoo is tested up to {high[0]}.{high[1]}.',
+                     create, 'ask')
+        else:
+            self.add('python:version', 'ok', f'{venv} uses Python {out}.')
+        if (odoo / 'requirements.txt').exists():
+            code, out = probe('uv', 'pip', 'install', '--dry-run', '--python', python, '-r', 'requirements.txt',
+                              cwd=odoo, timeout=180)
+            missing = re.findall(r'^ \+ (\S+)', out, re.M)
+            if code == 127:
+                pass  # tool:uv already reports it
+            elif code:
+                found = [f for f in read_log(out) if f['who'] != 'claude']
+                detail = found[0]['problem'] if found else 'The packages cannot be installed:\n' + '\n'.join(out.splitlines()[-15:])
+                self.add('python:packages', 'fail', detail, *((found[0]['fix'], found[0]['who']) if found else (install, 'claude')))
+            elif missing:
+                self.add('python:packages', 'fail', f'{len(missing)} packages are missing or outdated: {", ".join(missing[:10])}',
+                         install, 'claude')
+            else:
+                self.add('python:packages', 'ok', 'The packages of odoo/requirements.txt are installed.')
+        code, out = probe(python, '-c', f'import {", ".join(IMPORTS)}')
+        if code:
+            found = [f for f in read_log(out) if f['who'] != 'claude']
+            self.add('python:imports', 'fail', out.splitlines()[-1] if out else 'An import failed.',
+                     *((found[0]['fix'], found[0]['who']) if found else (f'{install} --reinstall', 'claude')))
+        else:
+            self.add('python:imports', 'ok', f'{", ".join(IMPORTS)} load.')
+
+    def versions(self):
+        for path in sorted((self.workspace / 'versions').glob(f'*/{STATE}')):
+            version = Version(self.workspace, path.parent.name)
+            setup = f'python3 -I {Path(__file__).resolve()} setup {version.version}'
+            if not version.is_ready():
+                self.add(f'version:{version.version}', 'fail', f'{version.root} is not set up completely.', setup, 'claude')
+                continue
+            code, out = probe(version.python, '-c', f'import {", ".join(IMPORTS)}')
+            if code:
+                self.add(f'version:{version.version}', 'fail', f'{version.version}: {out.splitlines()[-1] if out else "an import failed"}',
+                         f'uv pip install --reinstall --python {version.python} -r {version.root}/odoo/requirements.txt', 'claude')
+            else:
+                self.add(f'version:{version.version}', 'ok', f'{version.version} is set up.')
+
+    def disk(self):
+        if not self.workspace.is_dir():
+            self.add('disk', 'fail', f'{self.workspace} does not exist.', f'mkdir -p {self.workspace}', 'claude')
+            return
+        free = shutil.disk_usage(self.workspace).free / 1e9
+        if free < MIN_FREE_GB:
+            self.add('disk', 'warn', f'Only {free:.1f} GB of disk space is free. A new version needs {MIN_FREE_GB} GB.')
+        else:
+            self.add('disk', 'ok', f'{free:.0f} GB of disk space is free.')
 
 
 def version_arg(value):
@@ -299,6 +545,8 @@ def main():
     parser.add_argument('--workspace', type=Path, default=Path.home() / 'Documents' / 'odoo')
     commands = parser.add_subparsers(dest='command', required=True)
     commands.add_parser('list')
+    doctor = commands.add_parser('doctor')
+    doctor.add_argument('--log', type=Path, help='an Odoo, uv or git log to read for known errors')
     for name in ('resolve', 'setup', 'update', 'remove'):
         command = commands.add_parser(name)
         command.add_argument('version', type=version_arg)
@@ -309,6 +557,11 @@ def main():
     try:
         if args.command == 'list':
             result = list_versions(workspace)
+        elif args.command == 'doctor':
+            result = Doctor(workspace).run()
+            if args.log:
+                result['log'] = read_log(args.log.read_text(errors='replace'))
+                result['ok'] = result['ok'] and not result['log']
         else:
             version = Version(workspace, args.version)
             result = version.remove(args.yes) if args.command == 'remove' else getattr(version, args.command)()

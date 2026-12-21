@@ -6,8 +6,8 @@
 #      default branch, whichever branch you have checked out locally).
 #   2. Installs every plugin listed in .claude-plugin/marketplace.json.
 #   3. Warns about personal skills in ~/.claude/skills that duplicate a plugin skill.
-#   4. Checks, in one pass, everything the start-odoo skill needs, and prints the
-#      commands to fix what's missing. It never runs sudo.
+#   4. Checks everything the start-odoo skill needs, with the start-odoo plugin's doctor, and
+#      prints the commands to fix what's missing. It never runs sudo.
 #
 # Usage:
 #   ./bootstrap.sh               install plugins and check prerequisites
@@ -121,53 +121,47 @@ echo "  Note: a pr-summarizer synced from claude.ai may also appear. That's sepa
 
 # ---------------------------------------------------------------- 5. Odoo prereqs
 step "5. Local Odoo prerequisites (for /start-odoo)"
-missing_apt=()
-need_pg_start=0
-need_role=0
-fail=0
-
-command -v git >/dev/null || { bad "git"; fail=1; }
-command -v uv  >/dev/null || { bad "uv (run the odoo-writer-setup setup.sh)"; fail=1; }
-
-for pkg in postgresql libpq-dev libldap2-dev libsasl2-dev; do
-  if dpkg -s "$pkg" >/dev/null 2>&1; then ok "apt: $pkg"; else bad "apt: $pkg"; missing_apt+=("$pkg"); fi
-done
-
-if command -v pg_isready >/dev/null && pg_isready -q; then
-  ok "PostgreSQL is running"
-  psql -d postgres -tAc "select 1" >/dev/null 2>&1 && ok "database role for $USER" || { bad "no database role for $USER"; need_role=1; }
+# The start-odoo plugin's doctor does the checks, so this script and /start-odoo doctor agree.
+doctor="$script_dir/plugins/start-odoo-plugin/scripts/odoo_versions.py"
+if [[ ! -f "$doctor" ]]; then
+  doctor=$(find "$HOME/.claude/plugins" -path '*start-odoo-plugin/scripts/odoo_versions.py' 2>/dev/null | head -1)
+fi
+if [[ -z "$doctor" || ! -f "$doctor" ]]; then
+  warn "Couldn't find the start-odoo doctor. After /reload-plugins, run /start-odoo doctor in Claude Code."
+  odoo_fail=0
 else
-  bad "PostgreSQL isn't running"; need_pg_start=1; need_role=1
+  python3 -I "$doctor" --workspace "$WORKSPACE" doctor | python3 -c '
+import json, sys
+result = json.load(sys.stdin)
+icons = {"ok": "\033[32m✔\033[0m", "warn": "\033[33m!\033[0m", "fail": "\033[31m✘\033[0m"}
+for check in result["checks"]:
+    print("  " + icons[check["status"]] + " " + check["detail"])
+fixes = {}
+for check in result["checks"]:
+    if check["fix"] and check["status"] != "ok":
+        fixes.setdefault(check["who"], [])
+        if check["fix"] not in fixes[check["who"]]:
+            fixes[check["who"]].append(check["fix"])
+if fixes:
+    print("\n\033[1mTo fix what is missing\033[0m")
+if fixes.get("user"):
+    print("  Run these yourself in a normal terminal window. They need sudo or your GitHub access,")
+    print("  and Claude Code cannot show a password prompt:\n")
+    print("\n".join(f"    {fix}" for fix in fixes["user"]))
+    print()
+if fixes.get("claude") or fixes.get("ask"):
+    print("  Then run /start-odoo doctor in Claude Code. Claude runs these for you:\n")
+    print("\n".join(f"    {fix}" for fix in fixes.get("claude", []) + fixes.get("ask", [])))
+    print()
+if any("apt-get install" in fix for fix in fixes.get("user", [])):
+    print("  Install the system packages first, or the Python install fails building python-ldap.")
+if fixes:
+    print("  Rerun ./bootstrap.sh --check to confirm.")
+sys.exit(0 if result["ok"] else 2)
+'
+  odoo_fail=$?
 fi
-
-[[ -f "$WORKSPACE/odoo/odoo-bin" ]]       && ok "odoo code ($WORKSPACE/odoo)"             || { bad "odoo code missing"; fail=1; }
-[[ -d "$WORKSPACE/enterprise" ]]          && ok "enterprise code ($WORKSPACE/enterprise)" || { bad "enterprise code missing (needs GitHub access to odoo/enterprise)"; fail=1; }
-if [[ -x "$WORKSPACE/.venv-odoo/bin/python" ]] && "$WORKSPACE/.venv-odoo/bin/python" -c 'import psycopg2' 2>/dev/null; then
-  ok "Python environment with Odoo packages"
-else
-  bad "Python environment missing or incomplete"; fail=1
-fi
-
-if (( ${#missing_apt[@]} || need_pg_start || need_role || fail )); then
-  step "To fix what's missing"
-  if (( ${#missing_apt[@]} || need_pg_start || need_role )); then
-    echo "  Run this in a normal terminal window (sudo needs a password prompt, which Claude Code can't show):"
-    echo
-    (( ${#missing_apt[@]} )) && echo "    sudo apt-get update && sudo apt-get install -y ${missing_apt[*]}"
-    (( need_pg_start ))      && echo "    sudo systemctl start postgresql"
-    (( need_role ))          && echo "    sudo -u postgres createuser --superuser \"\$USER\"   # ignore 'already exists'"
-    echo
-  fi
-  if (( fail )); then
-    echo "  Then follow 'Run Odoo locally' in odoo-writer-setup (docs/local-odoo-instance.md):"
-    echo "    git clone --branch 20.0 --single-branch --depth 1 git@github.com:odoo/odoo.git $WORKSPACE/odoo"
-    echo "    git clone --branch 20.0 --single-branch --depth 1 git@github.com:odoo/enterprise.git $WORKSPACE/enterprise"
-    echo "    cd $WORKSPACE && uv venv .venv-odoo && uv pip install --python .venv-odoo -r odoo/requirements.txt"
-    echo "  Install the apt packages first, or the Python install fails building python-ldap."
-  fi
-  echo "  Rerun ./bootstrap.sh --check to confirm."
-  exit 2
-fi
+(( odoo_fail )) && exit 2
 
 if (( plugin_fail )); then
   step "Some plugins are missing. Rerun ./bootstrap.sh (without --check) to install them."

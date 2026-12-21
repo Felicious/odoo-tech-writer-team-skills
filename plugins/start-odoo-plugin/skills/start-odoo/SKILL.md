@@ -1,6 +1,6 @@
 ---
 name: start-odoo
-description: Starts a local Odoo Enterprise instance with demo data, at http://localhost:8069 by default or on another port next to instances that are already running. Can run different Odoo versions at the same time: a version that the main folders are not on gets its own code folder. Pulls the latest code, creates the database with demo data on first run (or updates it with -u all), waits until Odoo is ready, and opens it in the browser. Use when the user asks to start, launch, run, or open local Odoo, or wants a local instance with demo data for checking features or taking screenshots. With `quick`, or when a workflow needs Odoo for a short check, starts a throwaway copy of a dashboard version in a few seconds instead (quick test). Also opens the writer's own dashboard databases (odoo20.localhost and others) when asked. Also stops the instance, and lists or removes the extra version folders, when asked. Falls back to the "Run Odoo locally" guide in odoo-writer-setup if a step fails.
+description: Starts a local Odoo Enterprise instance with demo data, at http://localhost:8069 by default or on another port next to instances that are already running. Can run different Odoo versions at the same time: a version that the main folders are not on gets its own code folder. Pulls the latest code, creates the database with demo data on first run (or updates it with -u all), waits until Odoo is ready, and opens it in the browser. Use when the user asks to start, launch, run, or open local Odoo, or wants a local instance with demo data for checking features or taking screenshots. With `quick`, or when a workflow needs Odoo for a short check, starts a throwaway copy of a dashboard version in a few seconds instead (quick test). Also opens the writer's own dashboard databases (odoo20.localhost and others) when asked. Also stops the instance, and lists or removes the extra version folders, when asked. With `doctor`, checks the local setup (system packages, PostgreSQL, code, Python packages) and fixes what it safely can: use it when the user reports trouble installing Odoo or its dependencies, and on your own whenever installing or starting local Odoo fails, in this skill or in any other workflow. Falls back to the "Run Odoo locally" guide in odoo-writer-setup if the doctor finds nothing.
 ---
 
 Start a local Odoo Enterprise instance with demo data and open it in the browser, at http://localhost:8069 by default. This skill runs the commands from the **Run Odoo locally** guide in the `odoo-writer-setup` repo. When a step fails, use that guide as the fallback (see **FALLBACK**).
@@ -13,6 +13,7 @@ test -f ~/Documents/odoo/odoo-writer-setup/scripts/odoo-dashboard/instances.py &
 ```
 Below, `<dashboard>` means `python3 -I ~/Documents/odoo/odoo-writer-setup/scripts/odoo-dashboard/instances.py`.
 
+- **`$ARGUMENTS` contains `doctor`, or the user reports trouble installing or running local Odoo** (packages, PostgreSQL, Python, `pip` errors): go to **DOCTOR**.
 - **`$ARGUMENTS` contains `quick`, or a workflow needs Odoo for a short check** (a few minutes, on the released code of a version, with demo data): go to **QUICK TEST**.
 - **The user asks for their dashboard database** ("my 19.0", "odoo19.localhost", "on the dashboard"): go to **DASHBOARD DATABASES**.
 - **Otherwise** (a PR branch in the main folders, `main-folders`, a port, or no dashboard): follow **STEPS** below. It runs its own databases (`odoo20`, `odoo201`), never the dashboard's (`dashboard_*`).
@@ -32,7 +33,7 @@ Below, `<dashboard>` means `python3 -I ~/Documents/odoo/odoo-writer-setup/script
 
 **STEPS**
 
-1. **Check the setup.** Run these checks in one command and stop at the first failure (go to **FALLBACK**, section "One-time setup"):
+1. **Check the setup.** Run these checks in one command. If one fails, go to **DOCTOR**:
    - `~/Documents/odoo/odoo/odoo-bin` exists, `~/Documents/odoo/enterprise` exists, and `~/Documents/odoo/.venv-odoo/bin/python` exists.
    - `pg_isready` succeeds. If PostgreSQL isn't running, tell the user to run `sudo systemctl start postgresql` (it needs their password). Don't run sudo yourself.
 
@@ -75,7 +76,7 @@ Below, `<dashboard>` means `python3 -I ~/Documents/odoo/odoo-writer-setup/script
    ```bash
    python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/odoo_versions.py" setup <version>
    ```
-   If it stops halfway, run it again: it continues where it stopped.
+   If it stops halfway, run it again: it continues where it stopped. If it fails, go to **DOCTOR** with its output as the log.
 
    **`version`:**
    ```bash
@@ -95,7 +96,7 @@ Below, `<dashboard>` means `python3 -I ~/Documents/odoo/odoo-writer-setup/script
      cd <odoo folder> && <python> odoo-bin -d <database> --db-filter='^<database>$' --http-port=<port> --gevent-port=<gevent port> --addons-path=addons,../enterprise -u all 2>&1 | tee <log file>
      ```
 
-6. **Wait until it's ready.** Run a second background command that waits until the log contains `Modules loaded.` or a failure (`Traceback`, `CRITICAL`, `ERROR`, `Address already in use`), with a time limit of about 10 minutes. Then print the matching lines. If it fails, go to **FALLBACK**.
+6. **Wait until it's ready.** Run a second background command that waits until the log contains `Modules loaded.` or a failure (`Traceback`, `CRITICAL`, `ERROR`, `Address already in use`), with a time limit of about 10 minutes. Then print the matching lines. If it fails, go to **DOCTOR** with the log file.
    - If the log says `Odoo cannot run with superuser role`: newer versions (`saas-20.1` and later) refuse a PostgreSQL account with superuser rights, and the setup guide used to give it these rights. Give the user this command to run in the prompt (it needs their password), then start again:
      ```
      ! sudo -u postgres psql -d postgres -c 'ALTER ROLE "<their user name>" WITH NOSUPERUSER CREATEDB'
@@ -173,9 +174,27 @@ When the user asks which versions are on their laptop, or wants to free disk spa
 
 Never delete a version folder with `rm`, and never edit the code in it: the user's own work belongs in the main folders.
 
+**DOCTOR**
+
+Run the doctor when the user asks for it, and on your own when a step of this skill fails, or when Odoo fails to install or start in another workflow. Don't ask first: it only reads.
+
+1. Run it, with the log of the failed step if there is one (the Odoo log file, or the output file of a background task):
+   ```bash
+   python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/odoo_versions.py" doctor --log <log file>
+   ```
+   It prints JSON. `ok` is true when nothing is wrong. Each item of `checks` has a `status` (`ok`, `warn` or `fail`), a `detail`, and for a problem a `fix` and `who`. `log` lists the known errors found in the log, with the same `fix` and `who`.
+2. Fix the problems in this order: system packages, PostgreSQL, code, Python environment, Python packages. Python packages such as `python-ldap` and `psycopg2` can't build until their system packages are installed. What to do depends on `who`:
+   - `claude`: run the `fix` command yourself. Run long ones (`git clone`, `uv pip install`) with `run_in_background`.
+   - `ask`: the fix replaces the user's Python environment. Say what it replaces, and run it after they agree.
+   - `user`: the fix needs `sudo` or their GitHub account. Put all these commands in one block for the user to run in a terminal, and wait until they say it's done. Don't run `sudo` yourself.
+3. Run the doctor again. Stop after two rounds of fixes: if a problem is still there, go to **FALLBACK**.
+4. Tell the user what you fixed, what they still have to run, and the warnings (`warn`) that can matter later. A PostgreSQL account with superuser rights only matters for `saas-20.1` and later. Then go back to the step that failed.
+
+If `ok` is true and the log gave nothing, the doctor doesn't know this error: go to **FALLBACK**.
+
 **FALLBACK**
 
-If any step fails and the cause isn't obvious from the error, read the **Run Odoo locally** guide and follow its matching section (**One-time setup**, **Start Odoo**, **Load demo data**, or **Troubleshooting**). Look for it in this order:
+If the doctor doesn't explain the failure, read the **Run Odoo locally** guide and follow its matching section (**One-time setup**, **Start Odoo**, **Load demo data**, or **Troubleshooting**). Look for it in this order:
 
 1. Local file: `~/Documents/odoo/odoo-writer-setup/docs/local-odoo-instance.md`
 2. From git, if the local branch doesn't have it:

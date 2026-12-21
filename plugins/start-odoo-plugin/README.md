@@ -43,6 +43,22 @@ Claude will:
 4. Wait until Odoo is ready, check that demo data is loaded, and open
    it in your browser. Log in with `admin` / `admin`.
 
+## Fix setup problems
+
+```
+/start-odoo doctor
+```
+
+Claude checks what local Odoo needs: the system packages, PostgreSQL and
+your database account, the `odoo` and `enterprise` code, the Python
+environment and its packages, and each extra version. Then it fixes what it
+can, and gives you the commands that need `sudo` to run yourself. Claude also
+runs this check on its own when Odoo fails to install or start.
+
+The check is `python3 scripts/odoo_versions.py doctor` (add `--log <file>` to
+also read an Odoo or install log for known errors). It only reads, and never
+changes anything.
+
 ## Requirements
 
 Complete the one-time setup in the
