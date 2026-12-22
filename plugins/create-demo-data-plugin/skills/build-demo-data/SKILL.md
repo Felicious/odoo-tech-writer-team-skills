@@ -71,8 +71,9 @@ locally is what gets exported, and the export is already tested.
 
 ## 2. Start Odoo
 
-Run the `start-odoo` skill with the target version (for example `/start-odoo saas-20.1`). Always
-pass it: `start-odoo` uses 20.0 when it gets no version. It checks that `odoo` and `enterprise`
+Run the `start-odoo` skill with the target version and `main-folders` (for example
+`/start-odoo saas-20.1 main-folders`). Always pass both: `start-odoo` uses 20.0 when it gets no
+version, and the scripts of this plugin only run from the main folders. It checks that `odoo` and `enterprise`
 are on that branch and pulls the code. If they are on another branch, stop: the export only
 imports on the same series.
 
