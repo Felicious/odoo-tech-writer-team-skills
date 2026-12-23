@@ -200,10 +200,9 @@ If the doctor doesn't explain the failure, read the **Run Odoo locally** guide a
 2. From git, if the local branch doesn't have it:
    ```bash
    git -C ~/Documents/odoo/odoo-writer-setup fetch -q origin
-   git -C ~/Documents/odoo/odoo-writer-setup show origin/main:docs/local-odoo-instance.md \
-     || git -C ~/Documents/odoo/odoo-writer-setup show origin/docs/run-odoo-locally:docs/local-odoo-instance.md
+   git -C ~/Documents/odoo/odoo-writer-setup show origin/main:docs/local-odoo-instance.md
    ```
-3. On GitHub: https://github.com/Felicious/odoo-writer-setup/blob/main/docs/local-odoo-instance.md (until PR #9 is merged: https://github.com/Felicious/odoo-writer-setup/blob/docs/run-odoo-locally/docs/local-odoo-instance.md)
+3. On GitHub: https://github.com/Felicious/odoo-writer-setup/blob/main/docs/local-odoo-instance.md
 
 Then tell the user what failed, quote the exact error line from the log, and give the fix from the guide. Steps that need `sudo` or that delete data (`dropdb`, `git reset --hard`) are for the user to run: give them the command and don't run it yourself.
 

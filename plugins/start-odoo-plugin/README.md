@@ -1,8 +1,7 @@
 # start-odoo-plugin
 
-Starts your local Odoo Enterprise instance with demo data, using the latest
-code, and opens it in your browser (http://localhost:8069 by default).
-Use it to check a feature or take screenshots for the documentation.
+Starts a local Odoo Enterprise instance with demo data and opens it in your
+browser. Use it to check a feature or take screenshots for the documentation.
 
 ## Install
 
@@ -13,35 +12,61 @@ Use it to check a feature or take screenshots for the documentation.
 
 See the [main README](../../README.md#setup) to add the marketplace first.
 
-## Usage
+## What it does
 
-```
-/start-odoo
-```
+Ask Claude in your own words, for example "open Odoo 19.0" or "check this on
+saas-20.1". You don't need a command.
 
-Add a version to start a different one, for example `/start-odoo saas-20.1`
-or `/start-odoo master`. Without one, it uses `20.0`. See
-[Run different versions](#run-different-versions).
+- Claude starts Odoo on the latest code with demo data and opens it in your
+  browser. Log in with `admin` / `admin`.
+- To test a PR branch, check it out in your `odoo` and `enterprise` folders,
+  then ask Claude to start Odoo.
+- Other workflows, such as doc-quality-review, use it to check UI labels
+  against Odoo while they work.
+- If Odoo fails to install or start, Claude finds the cause and fixes what it
+  can.
 
-Add a port to use a different one, for example `/start-odoo 20.0 8070`. If you
-don't give a port and 8069 is taken, Claude uses the next free port.
+For every command and argument, see [All commands](#all-commands).
 
-To stop Odoo, ask Claude to stop it. Only that instance stops. Other Odoo
-instances keep running.
+## The Odoo dashboard
 
-If another skill named `start-odoo` is also installed (for example, a copy in
-`~/.claude/skills/`), the short name is ambiguous. Remove the duplicate, or
-use the full name `/start-odoo-plugin:start-odoo`.
+The [Odoo dashboard](https://github.com/Felicious/odoo-writer-setup/blob/main/scripts/odoo-dashboard/README.md)
+runs each Odoo version at a fixed address, such as http://odoo19.localhost,
+with your own databases. `setup.sh` in
+[odoo-writer-setup](https://github.com/Felicious/odoo-writer-setup) installs
+it. The plugin works without it.
 
-Claude will:
+With the dashboard, Claude can also open your own dashboard databases and run
+quick tests.
 
-1. Check that the Odoo code, Python environment, and PostgreSQL are set up.
-2. Get the latest code for the version you asked for.
-3. Start Odoo. The first time, it creates the database (for example `odoo20`)
-   with demo data. After that, it updates the database to the new code with
-   `-u all`. Each instance can only open its own database.
-4. Wait until Odoo is ready, check that demo data is loaded, and open
-   it in your browser. Log in with `admin` / `admin`.
+### Your dashboard databases
+
+Ask Claude for "my 19.0", or for `odoo19.localhost`, to open your own
+dashboard database of that version. If it's stopped, Claude starts it.
+
+- Before Claude changes anything in it, Claude saves a snapshot named
+  "Before Claude: ..." and tells you its name. Restore it on the dashboard
+  under **Snapshots**.
+- Claude never resets, restores, archives, or updates a dashboard database.
+  These replace your data or your code, so Claude asks you to use the
+  dashboard instead.
+- Claude doesn't stop a dashboard database when it's done. Stop it on the
+  dashboard.
+
+### Quick tests
+
+A quick test is a throwaway copy of a version, with demo data and the apps you
+test with most. It starts in about 2 seconds and never changes your own
+databases. Claude's workflows, such as
+[doc-quality-review](../doc-quality-review-plugin/README.md), run one when
+they need Odoo for a short check. Before Claude deletes it, Claude asks
+whether you want to look at it yourself.
+
+A quick test runs the code that the dashboard last installed or updated, not
+your main folders. To test a PR branch, ask for a full start instead.
+
+The [dashboard README](https://github.com/Felicious/odoo-writer-setup/blob/main/scripts/odoo-dashboard/README.md#quick-tests)
+explains how to choose the apps and how to stop a quick test.
 
 ## Fix setup problems
 
@@ -57,7 +82,7 @@ runs this check on its own when Odoo fails to install or start.
 
 The check is `python3 scripts/odoo_versions.py doctor` (add `--log <file>` to
 also read an Odoo or install log for known errors). It only reads, and never
-changes anything.
+changes anything. `bootstrap.sh` at the top of this repo runs the same check.
 
 ## Requirements
 
@@ -75,6 +100,8 @@ guide in `odoo-writer-setup` first:
   If Odoo refuses to start because of this, Claude gives you the command to fix
   it
 
+The dashboard is optional. Quick tests and your dashboard databases need it.
+
 ## Run several instances
 
 Browsers share cookies between ports on the same host name, so two instances
@@ -82,6 +109,9 @@ on `localhost` log each other out. Claude gives each instance its own host
 name: `localhost` for port 8069, and `<database>.localhost` for any other port
 (for example `http://odoo20.localhost:8070`). Always use the URL Claude gives
 you.
+
+`/start-odoo` uses port 8069, then 8070 and up. The dashboard skips ports
+8069 to 8079, so the dashboard and `/start-odoo` can run at the same time.
 
 ## Run different versions
 
@@ -97,38 +127,64 @@ don't change, and both versions can run at the same time.
 - To see your versions and their size, ask "which Odoo versions do I have?".
 - To free disk space, ask Claude to remove a version. The database is kept.
 
+The dashboard uses the same folders, so each version is downloaded once.
+
+- If the dashboard or a quick test is running a version, `/start-odoo` doesn't
+  update its folder. It starts with the code already there, and tells you.
+- After `/start-odoo` updates a folder, the dashboard updates its own database
+  of that version the next time it starts it.
+- To remove a version that the dashboard has, use **Archive** on the
+  dashboard. Claude refuses to remove it.
+
 The folders are managed by
 [`scripts/odoo_versions.py`](scripts/odoo_versions.py) (tests:
 `python3 plugins/start-odoo-plugin/tests/test_odoo_versions.py`).
 
-## With the Odoo dashboard
+## All commands
 
-If you have the Odoo dashboard from `odoo-writer-setup` (http://odoo.localhost),
-`/start-odoo` works with it:
+| Command | What it does | Needs the [dashboard](#the-odoo-dashboard) |
+| --- | --- | --- |
+| `/start-odoo [version] [port]` | A full start, from your main folders or a version folder | No |
+| `/start-odoo [version] main-folders` | A full start from your main folders only | No |
+| `/start-odoo doctor` | Checks and fixes your setup | No |
+| `/start-odoo 20.0 quick` | A quick test. Claude's workflows run it. | Yes |
+| "Open my 19.0" | Opens your own dashboard database of that version | Yes |
 
-- `/start-odoo 20.0 quick` starts a quick test: a throwaway copy of the
-  dashboard's 20.0, with demo data and the 2 to 5 apps you test with most. It's
-  ready in about 2 seconds, at an address such as `odoo20-test1.localhost`, and
-  never changes your own databases. Claude deletes the copy when the check is
-  done. Workflows use the same quick tests when they need Odoo for a short check.
-  The first time, Claude asks which apps you test with most. You can change them
-  on the dashboard.
-- Ask for "my 19.0" or `odoo19.localhost` to open your own dashboard database.
-  Before Claude changes anything in it, it saves a snapshot that you can restore
-  on the dashboard.
-- `/start-odoo` without `quick` still does a full start with its own databases
-  (`odoo20`, `odoo201`), for example to test a PR branch in your main folders.
+```
+/start-odoo [version] [port] [quick | main-folders | doctor]
+```
 
-The dashboard and `/start-odoo` share the version folders in
-`~/Documents/odoo/versions/`. Remove a dashboard version with **Archive** on the
-dashboard, not with `/start-odoo`.
+| Argument | What it does |
+| --- | --- |
+| `version` | `20.0` (the default), `saas-20.1`, `master`, and so on. See [Run different versions](#run-different-versions). |
+| `port` | A port number, for example `8070`. Without one, Claude uses 8069, or the next free port from 8070 if 8069 is taken. |
+| `quick` | Starts a quick test instead of a full start. See [Quick tests](#quick-tests). |
+| `main-folders` | Runs only from your main `odoo` and `enterprise` folders. If they aren't on that version, Claude stops and tells you which branch each one is on. |
+| `doctor` | Checks and fixes your setup. See [Fix setup problems](#fix-setup-problems). |
+
+For a full start, Claude:
+
+1. Checks that the Odoo code, Python environment, and PostgreSQL are set up.
+2. Gets the latest code for the version you asked for.
+3. Starts Odoo. The first time, it creates the database (for example `odoo20`)
+   with demo data. After that, it updates the database to the new code with
+   `-u all`. Each instance can only open its own database.
+4. Waits until Odoo is ready, checks that demo data is loaded, and opens it in
+   your browser. Log in with `admin` / `admin`.
+
+To stop Odoo, ask Claude to stop it. Only that instance stops. Other Odoo
+instances keep running.
 
 ## Notes
 
-- If a step fails, Claude reads the **Run Odoo locally** guide and gives you
-  the matching fix.
-- Claude never switches the branches of your main folders, force-resets git, runs `sudo`, or deletes
-  databases. When a fix needs one of these, Claude gives you the command to
-  run.
+- If a step fails, Claude runs the doctor. If the doctor doesn't explain the
+  error, Claude reads the **Run Odoo locally** guide and gives you the
+  matching fix.
+- Claude never switches the branches of your main folders, force-resets git,
+  runs `sudo`, or deletes databases. When a fix needs one of these, Claude
+  gives you the command to run.
 - Odoo keeps running in the background until you ask Claude to stop it. Your
   database and its data are kept between sessions.
+- If another skill named `start-odoo` is also installed (for example, a copy in
+  `~/.claude/skills/`), the short name is ambiguous. Remove the duplicate, or
+  use the full name `/start-odoo-plugin:start-odoo`.
