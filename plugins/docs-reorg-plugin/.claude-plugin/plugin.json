@@ -1,0 +1,8 @@
+{
+  "name": "docs-reorg-plugin",
+  "description": "Classifies documentation pages against the Diátaxis types (tutorial, how-to, explanation, reference, way-finding), flags mixed-purpose pages, and proposes a split plan",
+  "version": "1.0.0",
+  "author": {
+    "name": "Odoo Technical Writing Team"
+  }
+}

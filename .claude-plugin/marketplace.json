@@ -70,6 +70,12 @@
       "source": "./plugins/doc-quality-review-plugin",
       "description": "Reviews Odoo documentation for accuracy against the odoo/odoo and odoo/enterprise source and for style against the US or Not US rules, with an opt-in check in a running Odoo instance",
       "version": "1.0.0"
+    },
+    {
+      "name": "docs-reorg-plugin",
+      "source": "./plugins/docs-reorg-plugin",
+      "description": "Classifies documentation pages against the Diátaxis types (tutorial, how-to, explanation, reference, way-finding), flags mixed-purpose pages, and proposes a split plan",
+      "version": "1.0.0"
     }
   ]
 }
